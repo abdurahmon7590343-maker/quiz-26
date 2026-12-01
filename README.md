@@ -9,7 +9,15 @@ PDF, DOCX yoki TXT faylni tahlil qilib, Gemini yordamida test tuzadi. Testni bot
 | `BOT_TOKEN` | @BotFather bergan token |
 | `GEMINI_API_KEY` | aistudio.google.com dan olingan kalit |
 | `WEBAPP_URL` | Serverning ochiq https manzili, oxirida `/` siz (masalan `https://telegram-quiz-bot.onrender.com`) |
+| `DATABASE_URL` | Postgres manzili (ixtiyoriy; testlar server restartidan keyin ham saqlanishi uchun, masalan Neon'dan). Bo'lmasa SQLite ishlatiladi va Render'da restartda testlar o'chadi, faylni qayta yuborish kerak bo'ladi |
 | `GEMINI_MODEL` | Ixtiyoriy. Asosiy model nomi (standart: `gemini-3.6-flash`) |
+
+## Imkoniyatlar
+
+- Fayldagi **barcha** savollar olinadi (matn bo'laklarga bo'linib tahlil qilinadi).
+- Har bir test **20 ta** savoldan iborat, savollar aralash tartibda beriladi.
+- **🔄 Testni almashtirish** tugmasi (bot va Mini App'da) shu fayldan hali berilmagan yangi 20 ta savol beradi. Fayldagi hamma savol tugagach, qaytadan aylanadi.
+- Testni havola orqali boshqalarga ulashish mumkin.
 
 ## Render'ga joylash
 

@@ -23,8 +23,14 @@
             flex-direction: column;
             min-height: 100vh;
         }
-        .progress-bar { width: 100%; height: 8px; background: var(--card); border-radius: 8px; overflow: hidden; margin-bottom: 16px; }
+        .progress-bar { width: 100%; height: 8px; background: var(--card); border-radius: 8px; overflow: hidden; margin-bottom: 12px; }
         .progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.3s ease; }
+        .top { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+        .swap-btn {
+            background: var(--card); color: var(--text);
+            border: 1px solid rgba(255,255,255,0.15);
+            padding: 8px 14px; border-radius: 10px; font-size: 13px; cursor: pointer;
+        }
         .card { background: var(--card); padding: 20px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.2); margin-bottom: 16px; }
         .q-counter { font-size: 13px; opacity: 0.7; margin-bottom: 8px; }
         .q-text { font-size: 18px; font-weight: 600; line-height: 1.4; word-break: break-word; }
@@ -38,16 +44,18 @@
         .opt-btn.correct { background: rgba(34,197,94,0.2); border-color: #22c55e; }
         .opt-btn.wrong { background: rgba(239,68,68,0.2); border-color: #ef4444; }
         .explain { display: none; margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--card); font-size: 14px; line-height: 1.4; opacity: 0.9; }
-        .next-btn {
-            margin-top: auto; background: var(--accent); color: #fff; border: none;
+        .actions { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding-top: 16px; }
+        .main-btn {
+            background: var(--accent); color: #fff; border: none;
             padding: 16px; border-radius: 12px; font-size: 16px; font-weight: bold;
             cursor: pointer; display: none;
         }
-        .next-btn:disabled { opacity: 0.6; }
-        .spacer { height: 16px; }
+        .main-btn.secondary { background: var(--card); color: var(--text); border: 1px solid rgba(255,255,255,0.15); }
+        .main-btn:disabled { opacity: 0.6; }
     </style>
 </head>
 <body>
+    <div class="top"><button class="swap-btn" id="swapBtn" style="display:none">🔄 Testni almashtirish</button></div>
     <div class="progress-bar"><div class="progress-fill" id="progress"></div></div>
 
     <div class="card">
@@ -57,8 +65,11 @@
 
     <div class="options" id="options"></div>
     <div class="explain" id="explain"></div>
-    <div class="spacer"></div>
-    <button class="next-btn" id="nextBtn">Keyingi savol ➔</button>
+
+    <div class="actions">
+        <button class="main-btn" id="nextBtn">Keyingi savol ➔</button>
+        <button class="main-btn secondary" id="doneBtn">✅ Natijani botga yuborish</button>
+    </div>
 
     <script>
         const tg = window.Telegram.WebApp;
@@ -68,19 +79,36 @@
         const quizId = new URLSearchParams(window.location.search).get("quiz_id");
         const $ = (id) => document.getElementById(id);
 
-        let questions = [];
+        let questions = [];   // joriy testdagi savollar (20 ta)
+        let ids = [];         // ularning fayldagi asl raqamlari
         let answers = [];
         let currentIndex = 0;
         let score = 0;
         let answered = false;
+        let finished = false;
 
-        async function loadQuiz() {
+        // Fayldan yangi testni (navbatdagi 20 ta savol) olib keladi
+        async function loadBatch() {
+            $("swapBtn").style.display = "none";
+            $("nextBtn").style.display = "none";
+            $("doneBtn").style.display = "none";
+            $("options").innerHTML = "";
+            $("explain").style.display = "none";
+            $("counter").textContent = "Yuklanmoqda...";
+            $("question").textContent = "Yangi test tayyorlanmoqda...";
             try {
-                const res = await fetch(`/api/quiz?quiz_id=${encodeURIComponent(quizId || "")}`);
-                if (!res.ok) throw new Error("not found");
+                const res = await fetch("/api/batch", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ quiz_id: quizId, initData: tg.initData })
+                });
+                if (!res.ok) throw new Error("bad status");
                 const data = await res.json();
                 questions = data.questions || [];
+                ids = data.ids || [];
                 if (!questions.length) throw new Error("empty");
+                answers = []; currentIndex = 0; score = 0; finished = false;
+                $("swapBtn").style.display = "block";
                 renderQuestion();
             } catch (e) {
                 $("counter").textContent = "Xatolik";
@@ -91,6 +119,7 @@
         function renderQuestion() {
             answered = false;
             $("nextBtn").style.display = "none";
+            $("doneBtn").style.display = "none";
             $("explain").style.display = "none";
 
             if (currentIndex >= questions.length) { finishQuiz(); return; }
@@ -100,7 +129,7 @@
             $("counter").textContent = `Savol ${currentIndex + 1} / ${questions.length}`;
             $("question").textContent = q.question;
             $("nextBtn").textContent = currentIndex === questions.length - 1 ? "Yakunlash ✅" : "Keyingi savol ➔";
-            $("nextBtn").onclick = nextQuestion;
+            $("nextBtn").onclick = () => { currentIndex++; renderQuestion(); };
 
             const optsDiv = $("options");
             optsDiv.innerHTML = "";
@@ -138,36 +167,45 @@
             $("nextBtn").style.display = "block";
         }
 
-        function nextQuestion() {
-            currentIndex++;
-            renderQuestion();
-        }
-
         function finishQuiz() {
+            finished = true;
             $("progress").style.width = "100%";
             $("counter").textContent = "Yakunlandi!";
             $("question").textContent = `Natijangiz: ${score} / ${questions.length}`;
             $("options").innerHTML = "";
 
-            const btn = $("nextBtn");
-            btn.style.display = "block";
-            btn.disabled = false;
-            btn.textContent = "Natijani botga yuborish ✅";
-            btn.onclick = async () => {
-                btn.disabled = true;
-                btn.textContent = "Yuborilmoqda...";
+            const next = $("nextBtn");
+            next.style.display = "block";
+            next.textContent = "🔄 Testni almashtirish";
+            next.onclick = loadBatch;
+
+            const done = $("doneBtn");
+            done.style.display = "block";
+            done.disabled = false;
+            done.textContent = "✅ Natijani botga yuborish";
+            done.onclick = async () => {
+                done.disabled = true;
+                done.textContent = "Yuborilmoqda...";
                 try {
                     await fetch("/api/result", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ quiz_id: quizId, answers: answers, initData: tg.initData })
+                        body: JSON.stringify({ quiz_id: quizId, ids: ids, answers: answers, initData: tg.initData })
                     });
                 } catch (e) { /* natija Mini App ichida ko'rinib turibdi */ }
                 tg.close();
             };
         }
 
-        loadQuiz();
+        // Yuqoridagi "Testni almashtirish" tugmasi
+        $("swapBtn").onclick = () => {
+            if (finished) { loadBatch(); return; }
+            const msg = "Joriy test bekor qilinadi va shu fayldan yangi savollar olinadi. Davom etasizmi?";
+            if (tg.showConfirm) tg.showConfirm(msg, (ok) => { if (ok) loadBatch(); });
+            else if (confirm(msg)) loadBatch();
+        };
+
+        loadBatch();
     </script>
 </body>
 </html>
