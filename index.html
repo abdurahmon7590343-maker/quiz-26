@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+    <title>Interactive Quiz Mini App</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            --bg: var(--tg-theme-bg-color, #0f172a);
+            --text: var(--tg-theme-text-color, #f8fafc);
+            --card: var(--tg-theme-secondary-bg-color, #1e293b);
+            --accent: var(--tg-theme-button-color, #3b82f6);
+        }
+        * { box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+        }
+        .progress-bar { width: 100%; height: 8px; background: var(--card); border-radius: 8px; overflow: hidden; margin-bottom: 16px; }
+        .progress-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.3s ease; }
+        .card { background: var(--card); padding: 20px; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.2); margin-bottom: 16px; }
+        .q-counter { font-size: 13px; opacity: 0.7; margin-bottom: 8px; }
+        .q-text { font-size: 18px; font-weight: 600; line-height: 1.4; word-break: break-word; }
+        .options { display: flex; flex-direction: column; gap: 10px; }
+        .opt-btn {
+            background: var(--card); color: var(--text);
+            border: 2px solid rgba(255,255,255,0.08);
+            padding: 14px 16px; border-radius: 12px; font-size: 15px;
+            text-align: left; cursor: pointer; transition: all 0.2s; word-break: break-word;
+        }
+        .opt-btn.correct { background: rgba(34,197,94,0.2); border-color: #22c55e; }
+        .opt-btn.wrong { background: rgba(239,68,68,0.2); border-color: #ef4444; }
+        .explain { display: none; margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--card); font-size: 14px; line-height: 1.4; opacity: 0.9; }
+        .next-btn {
+            margin-top: auto; background: var(--accent); color: #fff; border: none;
+            padding: 16px; border-radius: 12px; font-size: 16px; font-weight: bold;
+            cursor: pointer; display: none;
+        }
+        .next-btn:disabled { opacity: 0.6; }
+        .spacer { height: 16px; }
+    </style>
+</head>
+<body>
+    <div class="progress-bar"><div class="progress-fill" id="progress"></div></div>
+
+    <div class="card">
+        <div class="q-counter" id="counter">Yuklanmoqda...</div>
+        <div class="q-text" id="question">Savollar tayyorlanmoqda...</div>
+    </div>
+
+    <div class="options" id="options"></div>
+    <div class="explain" id="explain"></div>
+    <div class="spacer"></div>
+    <button class="next-btn" id="nextBtn">Keyingi savol ➔</button>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.ready();
+        tg.expand();
+
+        const quizId = new URLSearchParams(window.location.search).get("quiz_id");
+        const $ = (id) => document.getElementById(id);
+
+        let questions = [];
+        let answers = [];
+        let currentIndex = 0;
+        let score = 0;
+        let answered = false;
+
+        async function loadQuiz() {
+            try {
+                const res = await fetch(`/api/quiz?quiz_id=${encodeURIComponent(quizId || "")}`);
+                if (!res.ok) throw new Error("not found");
+                const data = await res.json();
+                questions = data.questions || [];
+                if (!questions.length) throw new Error("empty");
+                renderQuestion();
+            } catch (e) {
+                $("counter").textContent = "Xatolik";
+                $("question").textContent = "Test topilmadi yoki eskirgan. Faylni botga qayta yuboring.";
+            }
+        }
+
+        function renderQuestion() {
+            answered = false;
+            $("nextBtn").style.display = "none";
+            $("explain").style.display = "none";
+
+            if (currentIndex >= questions.length) { finishQuiz(); return; }
+
+            const q = questions[currentIndex];
+            $("progress").style.width = `${((currentIndex + 1) / questions.length) * 100}%`;
+            $("counter").textContent = `Savol ${currentIndex + 1} / ${questions.length}`;
+            $("question").textContent = q.question;
+            $("nextBtn").textContent = currentIndex === questions.length - 1 ? "Yakunlash ✅" : "Keyingi savol ➔";
+            $("nextBtn").onclick = nextQuestion;
+
+            const optsDiv = $("options");
+            optsDiv.innerHTML = "";
+            q.options.forEach((opt, idx) => {
+                const btn = document.createElement("button");
+                btn.className = "opt-btn";
+                btn.textContent = opt;
+                btn.onclick = () => selectAnswer(idx, btn);
+                optsDiv.appendChild(btn);
+            });
+        }
+
+        function selectAnswer(idx, btn) {
+            if (answered) return;
+            answered = true;
+            answers[currentIndex] = idx;
+
+            const q = questions[currentIndex];
+            const allBtns = document.querySelectorAll(".opt-btn");
+
+            if (idx === q.correct) {
+                btn.classList.add("correct");
+                score++;
+                if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+            } else {
+                btn.classList.add("wrong");
+                allBtns[q.correct].classList.add("correct");
+                if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("error");
+            }
+
+            if (q.explanation) {
+                $("explain").textContent = "💡 " + q.explanation;
+                $("explain").style.display = "block";
+            }
+            $("nextBtn").style.display = "block";
+        }
+
+        function nextQuestion() {
+            currentIndex++;
+            renderQuestion();
+        }
+
+        function finishQuiz() {
+            $("progress").style.width = "100%";
+            $("counter").textContent = "Yakunlandi!";
+            $("question").textContent = `Natijangiz: ${score} / ${questions.length}`;
+            $("options").innerHTML = "";
+
+            const btn = $("nextBtn");
+            btn.style.display = "block";
+            btn.disabled = false;
+            btn.textContent = "Natijani botga yuborish ✅";
+            btn.onclick = async () => {
+                btn.disabled = true;
+                btn.textContent = "Yuborilmoqda...";
+                try {
+                    await fetch("/api/result", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ quiz_id: quizId, answers: answers, initData: tg.initData })
+                    });
+                } catch (e) { /* natija Mini App ichida ko'rinib turibdi */ }
+                tg.close();
+            };
+        }
+
+        loadQuiz();
+    </script>
+</body>
+</html>
